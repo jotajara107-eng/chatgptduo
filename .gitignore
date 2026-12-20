@@ -1,0 +1,35 @@
+# Entorno Python
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Bases de datos y datos locales
+*.sqlite
+*.sqlite3
+*.db
+database/
+instance/
+
+# Configuración privada
+.env
+.env.*
+!.env.example
+*secret*
+*token*
+*credential*
+
+# Registros y copias de seguridad
+*.log
+logs/
+backups/
+*.tar
+*.tar.gz
+*.zip
+
+# Archivos temporales
+.DS_Store
+Thumbs.db

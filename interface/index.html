@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#101522">
+  <title>CHATGPT TEAM LINK</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+</head>
+<body>
+  <div class="shell">
+    <aside class="sidebar">
+      <div class="brand"><div class="brand-mark">TL</div><div><strong>TEAM LINK</strong><small>Workspace</small></div></div>
+      <button id="new-chat" class="new-chat">＋ Nueva conversación</button>
+      <div class="side-label">HISTORIAL</div>
+      <nav id="history" class="history" aria-label="Historial de conversaciones"></nav>
+      <div class="sidebar-foot"><span class="pulse"></span> Coordinador local</div>
+    </aside>
+
+    <main class="main-panel">
+      <header class="topbar"><div><span class="eyebrow">ESPACIO DE TRABAJO</span><h1>Centro de coordinación</h1></div><div class="server-state"><span class="pulse"></span><span id="server-status">Comprobando...</span></div></header>
+      <section class="team-grid" aria-label="Equipo">
+        <article class="agent-card" id="card-chatgpt_1"><div class="agent-avatar avatar-one">1</div><div class="agent-info"><strong>ChatGPT 1</strong><span>Arquitecto</span><small class="captain-label" id="label-chatgpt_1">AGENTE</small></div></article>
+        <article class="agent-card" id="card-chatgpt_2"><div class="agent-avatar avatar-two">2</div><div class="agent-info"><strong>ChatGPT 2</strong><span>Analista</span><small class="captain-label" id="label-chatgpt_2">AGENTE</small></div></article>
+        <section class="control-card"><label for="captain">CAPITÁN DE LA TAREA</label><select id="captain"><option value="chatgpt_1">ChatGPT 1 · Arquitecto</option><option value="chatgpt_2">ChatGPT 2 · Analista</option></select><p id="captain-feedback" class="feedback" aria-live="polite">Elige quién coordinará la siguiente tarea.</p></section>
+      </section>
+
+      <section class="workspace">
+        <div class="conversation-head"><div><span class="eyebrow">CONVERSACIÓN</span><h2 id="conversation-title">Nueva conversación</h2></div><label class="mode-control">MODO <select id="mode"><option value="sequential">Por turnos</option><option value="debate">Debate</option><option value="team">Trabajo en equipo</option></select></label></div>
+        <div id="messages" class="messages"><div class="empty-state"><div class="empty-icon">✦</div><h3>Empieza una tarea</h3><p>Escribe una instrucción. Los mensajes se guardarán en el historial local.</p></div></div>
+        <form id="composer" class="composer"><textarea id="message-input" rows="2" maxlength="20000" placeholder="Escribe una instrucción para el equipo..." required></textarea><div class="composer-bottom"><span>La conexión con las sesiones reales de ChatGPT se incorporará en una fase posterior.</span><button type="submit" id="send-button">Enviar <span>↗</span></button></div></form>
+      </section>
+      <footer class="footer-note">CHATGPT TEAM LINK <span>·</span> Prototipo local 0.1.0</footer>
+    </main>
+  </div>
+  <script src="{{ url_for('static', filename='js/app.js') }}" defer></script>
+</body>
+</html>

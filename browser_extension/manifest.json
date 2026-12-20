@@ -1,0 +1,36 @@
+{
+  "manifest_version": 3,
+  "name": "CHATGPT TEAM LINK Bridge",
+  "version": "0.2.0",
+  "description": "Conecta dos perfiles de ChatGPT con el coordinador local.",
+  "incognito": "split",
+  "permissions": [
+    "storage",
+    "alarms",
+    "tabs"
+  ],
+  "host_permissions": [
+    "http://127.0.0.1:5000/*",
+    "https://chatgpt.com/*",
+    "https://chat.openai.com/*"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "CHATGPT TEAM LINK"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://chatgpt.com/*",
+        "https://chat.openai.com/*"
+      ],
+      "js": [
+        "content.js"
+      ],
+      "run_at": "document_idle"
+    }
+  ]
+}
