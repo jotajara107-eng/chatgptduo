@@ -22,7 +22,7 @@ async function heartbeat(host) {
       [resultKey]: result,
       [timeKey]: Date.now()
     });
-  } catch (error) {
+  } catch {
     await chrome.storage.local.set({
       [resultKey]: {
         success: false,
@@ -30,6 +30,34 @@ async function heartbeat(host) {
       },
       [timeKey]: Date.now()
     });
+  }
+}
+
+async function pollTasks() {
+  const saved = await chrome.storage.local.get([agentKey]);
+  const agentId = saved[agentKey];
+  if (!agentId) return;
+
+  try {
+    const response = await fetch(
+      `${API}/api/agents/${agentId}/tasks?status=pending`
+    );
+    if (!response.ok) throw new Error("No se pudieron consultar las tareas");
+
+    const data = await response.json();
+    const tasks = data.tasks || [];
+
+    await chrome.action.setBadgeBackgroundColor({color: "#2563eb"});
+    await chrome.action.setBadgeText({
+      text: tasks.length ? String(tasks.length) : ""
+    });
+
+    await chrome.storage.local.set({
+      [`pendingTasks_${agentId}`]: tasks,
+      [`lastTaskPoll_${agentId}`]: Date.now()
+    });
+  } catch {
+    // Un fallo temporal de conexión no modifica ni elimina tareas.
   }
 }
 
@@ -47,14 +75,25 @@ async function findChatGPTTab() {
 chrome.runtime.onMessage.addListener((message) => {
   if (message && message.type === "CHATGPT_PAGE_READY") {
     heartbeat(message.host);
+    pollTasks();
   }
 });
 
 chrome.alarms.create("team-link-check", {periodInMinutes: 0.5});
 
 chrome.alarms.onAlarm.addListener((alarm) => {
-  if (alarm.name === "team-link-check") findChatGPTTab();
+  if (alarm.name === "team-link-check") {
+    findChatGPTTab();
+    pollTasks();
+  }
 });
 
-chrome.runtime.onInstalled.addListener(findChatGPTTab);
-chrome.runtime.onStartup.addListener(findChatGPTTab);
+chrome.runtime.onInstalled.addListener(() => {
+  findChatGPTTab();
+  pollTasks();
+});
+
+chrome.runtime.onStartup.addListener(() => {
+  findChatGPTTab();
+  pollTasks();
+});

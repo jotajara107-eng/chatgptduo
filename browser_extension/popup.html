@@ -5,25 +5,57 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>CHATGPT TEAM LINK</title>
   <style>
-    body { font: 14px Arial, sans-serif; width: 280px; padding: 14px; color: #20232a; }
+    body {
+      font: 14px Arial, sans-serif;
+      width: 340px;
+      padding: 14px;
+      color: #20232a;
+    }
     h3 { margin: 0 0 12px; }
-    select, button { width: 100%; padding: 9px; margin: 7px 0; }
+    h4 { margin: 16px 0 8px; }
+    select, button {
+      width: 100%;
+      padding: 9px;
+      margin: 6px 0;
+    }
     button { cursor: pointer; }
+    button:disabled { opacity: .5; cursor: wait; }
     #status { margin-top: 10px; line-height: 1.5; }
+    #tasks { max-height: 330px; overflow-y: auto; }
+    .task {
+      border: 1px solid #ccc;
+      border-radius: 8px;
+      padding: 10px;
+      margin: 8px 0;
+      overflow-wrap: anywhere;
+    }
+    .task p { white-space: pre-wrap; line-height: 1.4; }
+    .muted { color: #666; font-size: 12px; }
     small { color: #666; }
   </style>
 </head>
 <body>
   <h3>CHATGPT TEAM LINK</h3>
+
   <label for="agent">Este perfil de Chrome corresponde a:</label>
   <select id="agent">
     <option value="chatgpt_1">ChatGPT 1 — Arquitecto</option>
     <option value="chatgpt_2">ChatGPT 2 — Analista</option>
   </select>
+
   <button id="save">Guardar perfil</button>
   <button id="check">Comprobar conexión</button>
+
   <div id="status">Pendiente de configuración.</div>
-  <small>No se leen conversaciones ni credenciales.</small>
+
+  <h4>Mis tareas pendientes</h4>
+  <button id="refresh">Actualizar tareas</button>
+  <div id="tasks">
+    <p class="muted">Todavía no se han consultado tareas.</p>
+  </div>
+
+  <small>La extensión consulta tareas asignadas. No lee conversaciones ni credenciales y no envía instrucciones automáticamente.</small>
+
   <script src="popup.js"></script>
 </body>
 </html>
