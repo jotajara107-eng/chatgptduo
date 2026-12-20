@@ -9,6 +9,7 @@ from flask import Flask, jsonify, render_template, request
 from coordinator import Coordinator
 from storage import Storage
 from task_storage import TaskStorage
+from project_memory import ProjectMemory
 
 ROOT = Path(__file__).resolve().parent.parent
 DATA_DIR = Path(os.environ.get("TEAM_LINK_DATA_DIR", ROOT / "database"))
@@ -21,6 +22,7 @@ coordinator = Coordinator()
 agent_presence = {}
 storage = Storage(DB_PATH)
 task_storage = TaskStorage(DB_PATH)
+project_memory = ProjectMemory(DB_PATH)
 app = Flask(
     __name__,
     template_folder=str(ROOT / "interface"),
@@ -133,6 +135,101 @@ def add_message(conversation_id: int):
         return error("El mensaje supera el límite de 20.000 caracteres")
     message = storage.add_message(conversation_id, speaker, content)
     return jsonify({"success": True, "message": message}), 201
+
+
+@app.get("/api/conversations/<int:conversation_id>/project")
+def get_project_memory(conversation_id: int):
+    if storage.get_conversation(conversation_id) is None:
+        return error("Conversación no encontrada", 404)
+    return jsonify({"project": project_memory.get_project(conversation_id)})
+
+
+@app.put("/api/conversations/<int:conversation_id>/project")
+def save_project_memory(conversation_id: int):
+    if storage.get_conversation(conversation_id) is None:
+        return error("Conversación no encontrada", 404)
+
+    data = request.get_json(silent=True) or {}
+    if not isinstance(data, dict):
+        return error("El contenido debe ser un objeto JSON")
+
+    try:
+        project = project_memory.save_project(
+            conversation_id,
+            data.get("project_name", ""),
+            data.get("objective", ""),
+            data.get("requirements", []),
+            data.get("deliverable", ""),
+            data.get("acceptance_criteria", []),
+        )
+    except ValueError as exc:
+        return error(str(exc))
+    except Exception:
+        app.logger.exception("No se pudo guardar la memoria del proyecto")
+        return error("No se pudo guardar la memoria del proyecto", 500)
+
+    return jsonify({"success": True, "project": project})
+
+
+@app.patch("/api/conversations/<int:conversation_id>/project/status")
+def update_project_status(conversation_id: int):
+    if storage.get_conversation(conversation_id) is None:
+        return error("Conversación no encontrada", 404)
+
+    data = request.get_json(silent=True) or {}
+    if not isinstance(data, dict):
+        return error("El contenido debe ser un objeto JSON")
+
+    try:
+        project = project_memory.set_status(
+            conversation_id, data.get("status", "")
+        )
+    except ValueError as exc:
+        return error(str(exc))
+
+    if project is None:
+        return error("La memoria del proyecto no existe", 404)
+
+    return jsonify({"success": True, "project": project})
+
+
+@app.get("/api/conversations/<int:conversation_id>/events")
+def list_project_events(conversation_id: int):
+    if storage.get_conversation(conversation_id) is None:
+        return error("Conversación no encontrada", 404)
+
+    try:
+        limit = int(request.args.get("limit", "100"))
+        events = project_memory.list_events(conversation_id, limit)
+    except ValueError as exc:
+        return error(str(exc))
+
+    return jsonify({"events": events})
+
+
+@app.post("/api/conversations/<int:conversation_id>/events")
+def create_project_event(conversation_id: int):
+    if storage.get_conversation(conversation_id) is None:
+        return error("Conversación no encontrada", 404)
+
+    data = request.get_json(silent=True) or {}
+    if not isinstance(data, dict):
+        return error("El contenido debe ser un objeto JSON")
+
+    try:
+        event = project_memory.add_event(
+            conversation_id,
+            data.get("event_type", ""),
+            data.get("actor", ""),
+            data.get("payload", {}),
+        )
+    except ValueError as exc:
+        return error(str(exc))
+    except Exception:
+        app.logger.exception("No se pudo registrar el evento")
+        return error("No se pudo registrar el evento", 500)
+
+    return jsonify({"success": True, "event": event}), 201
 
 
 @app.post("/api/conversations/<int:conversation_id>/tasks")
