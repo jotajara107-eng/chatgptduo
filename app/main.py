@@ -8,16 +8,19 @@ from flask import Flask, jsonify, render_template, request
 
 from coordinator import Coordinator
 from storage import Storage
+from task_storage import TaskStorage
 
 ROOT = Path(__file__).resolve().parent.parent
 DATA_DIR = Path(os.environ.get("TEAM_LINK_DATA_DIR", ROOT / "database"))
 DB_PATH = DATA_DIR / "team_link.sqlite3"
 VALID_MODES = {"sequential", "debate", "team"}
 VALID_SPEAKERS = {"user", "chatgpt_1", "chatgpt_2", "system"}
+VALID_AGENTS = {"chatgpt_1", "chatgpt_2"}
 
 coordinator = Coordinator()
 agent_presence = {}
 storage = Storage(DB_PATH)
+task_storage = TaskStorage(DB_PATH)
 app = Flask(
     __name__,
     template_folder=str(ROOT / "interface"),
@@ -64,7 +67,7 @@ def agent_heartbeat():
     agent_id = data.get("agent")
     host = data.get("host", "")
 
-    if agent_id not in {"chatgpt_1", "chatgpt_2"}:
+    if agent_id not in VALID_AGENTS:
         return error("Agente no válido")
 
     if host not in {"chatgpt.com", "chat.openai.com"}:
@@ -82,7 +85,7 @@ def agent_heartbeat():
 def set_captain():
     data = request.get_json(silent=True) or {}
     try:
-        selected = coordinator.set_captain(data.get("agent", ""))
+        coordinator.set_captain(data.get("agent", ""))
     except ValueError as exc:
         return error(str(exc))
     return jsonify({"success": True, **coordinator.team_payload()})
@@ -99,7 +102,7 @@ def create_conversation():
     title = str(data.get("title") or "Nueva conversación").strip()[:100]
     captain_id = data.get("captain", coordinator.captain)
     mode = data.get("mode", "sequential")
-    if captain_id not in {"chatgpt_1", "chatgpt_2"}:
+    if captain_id not in VALID_AGENTS:
         return error("Capitán no válido")
     if mode not in VALID_MODES:
         return error("Modo de trabajo no válido")
@@ -130,6 +133,94 @@ def add_message(conversation_id: int):
         return error("El mensaje supera el límite de 20.000 caracteres")
     message = storage.add_message(conversation_id, speaker, content)
     return jsonify({"success": True, "message": message}), 201
+
+
+@app.post("/api/conversations/<int:conversation_id>/tasks")
+def create_task(conversation_id: int):
+    if storage.get_conversation(conversation_id) is None:
+        return error("Conversación no encontrada", 404)
+    data = request.get_json(silent=True) or {}
+    try:
+        task = task_storage.create_task(
+            conversation_id,
+            data.get("assigned_to", ""),
+            data.get("instruction", ""),
+        )
+    except ValueError as exc:
+        return error(str(exc))
+    except Exception as exc:
+        # Keep database implementation details out of the HTTP response.
+        app.logger.exception("No se pudo crear la tarea")
+        return error("No se pudo crear la tarea", 500)
+    return jsonify({"success": True, "task": task}), 201
+
+
+@app.get("/api/conversations/<int:conversation_id>/tasks")
+def list_conversation_tasks(conversation_id: int):
+    if storage.get_conversation(conversation_id) is None:
+        return error("Conversación no encontrada", 404)
+    return jsonify({
+        "tasks": task_storage.list_conversation_tasks(conversation_id)
+    })
+
+
+@app.get("/api/agents/<agent_id>/tasks")
+def list_agent_tasks(agent_id: str):
+    status = request.args.get("status")
+    try:
+        tasks = task_storage.list_agent_tasks(agent_id, status)
+    except ValueError as exc:
+        return error(str(exc))
+    return jsonify({"agent": agent_id, "tasks": tasks})
+
+
+@app.post("/api/tasks/<int:task_id>/claim")
+def claim_task(task_id: int):
+    data = request.get_json(silent=True) or {}
+    agent_id = data.get("agent", "")
+    try:
+        task = task_storage.claim_task(task_id, agent_id)
+    except ValueError as exc:
+        return error(str(exc))
+    if task is None:
+        if task_storage.get_task(task_id) is None:
+            return error("Tarea no encontrada", 404)
+        return error("La tarea no está pendiente o no está asignada a este agente", 409)
+    return jsonify({"success": True, "task": task})
+
+
+@app.post("/api/tasks/<int:task_id>/complete")
+def complete_task(task_id: int):
+    data = request.get_json(silent=True) or {}
+    agent_id = data.get("agent", "")
+    try:
+        task = task_storage.complete_task(
+            task_id, agent_id, data.get("result", "")
+        )
+    except ValueError as exc:
+        return error(str(exc))
+    if task is None:
+        if task_storage.get_task(task_id) is None:
+            return error("Tarea no encontrada", 404)
+        return error("La tarea no está reclamada por este agente o ya terminó", 409)
+    return jsonify({"success": True, "task": task})
+
+
+@app.post("/api/tasks/<int:task_id>/fail")
+def fail_task(task_id: int):
+    data = request.get_json(silent=True) or {}
+    agent_id = data.get("agent", "")
+    try:
+        task = task_storage.fail_task(
+            task_id, agent_id, data.get("error", "")
+        )
+    except ValueError as exc:
+        return error(str(exc))
+    if task is None:
+        if task_storage.get_task(task_id) is None:
+            return error("Tarea no encontrada", 404)
+        return error("La tarea no está reclamada por este agente o ya terminó", 409)
+    return jsonify({"success": True, "task": task})
 
 
 if __name__ == "__main__":
