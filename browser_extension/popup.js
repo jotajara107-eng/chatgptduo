@@ -28,8 +28,53 @@ async function refresh() {
   await refreshTasks();
 }
 
+async function getTasks(status) {
+  const response = await fetch(
+    `${API}/api/agents/${agent.value}/tasks?status=${status}`
+  );
+  const data = await response.json();
+
+  if (!response.ok) {
+    throw new Error(data.error || "No se pudieron consultar las tareas");
+  }
+
+  return data.tasks || [];
+}
+
+async function prepareTask(task, button) {
+  button.disabled = true;
+
+  try {
+    const tabs = await chrome.tabs.query({
+      active: true,
+      currentWindow: true,
+      url: ["https://chatgpt.com/*", "https://chat.openai.com/*"]
+    });
+
+    if (!tabs.length || !tabs[0].id) {
+      throw new Error("Abre ChatGPT en esta ventana de Chrome.");
+    }
+
+    const response = await chrome.tabs.sendMessage(tabs[0].id, {
+      type: "PREPARE_CHATGPT_TASK",
+      instruction: task.instruction
+    });
+
+    if (!response || !response.success) {
+      throw new Error(response?.error || "No se pudo preparar la instrucción.");
+    }
+
+    statusBox.textContent =
+      `Tarea #${task.id}: texto preparado. Revísalo y pulsa Enviar en ChatGPT.`;
+  } catch (error) {
+    statusBox.textContent = error.message ||
+      "No se pudo comunicar con la pestaña. Recarga ChatGPT.";
+  } finally {
+    button.disabled = false;
+  }
+}
+
 async function refreshTasks() {
-  const agentId = agent.value;
   tasksBox.replaceChildren();
 
   const loading = document.createElement("p");
@@ -38,26 +83,27 @@ async function refreshTasks() {
   tasksBox.append(loading);
 
   try {
-    const response = await fetch(
-      `${API}/api/agents/${agentId}/tasks?status=pending`
-    );
-    const data = await response.json();
-
-    if (!response.ok) {
-      throw new Error(data.error || "No se pudieron consultar las tareas");
-    }
+    const [pending, active] = await Promise.all([
+      getTasks("pending"),
+      getTasks("in_progress")
+    ]);
 
     tasksBox.replaceChildren();
 
-    if (!data.tasks.length) {
+    const tasks = [
+      ...pending.map(task => ({...task, queueStatus: "pending"})),
+      ...active.map(task => ({...task, queueStatus: "in_progress"}))
+    ];
+
+    if (!tasks.length) {
       const empty = document.createElement("p");
       empty.className = "muted";
-      empty.textContent = "No tienes tareas pendientes.";
+      empty.textContent = "No tienes tareas pendientes ni reclamadas.";
       tasksBox.append(empty);
       return;
     }
 
-    for (const task of data.tasks) {
+    for (const task of tasks) {
       const card = document.createElement("article");
       card.className = "task";
 
@@ -66,37 +112,50 @@ async function refreshTasks() {
 
       const owner = document.createElement("div");
       owner.className = "muted";
-      owner.textContent = agentNames[task.assigned_to] || task.assigned_to;
+      owner.textContent =
+        `${agentNames[task.assigned_to] || task.assigned_to} · ` +
+        (task.queueStatus === "pending" ? "Pendiente" : "Reclamada");
 
       const instruction = document.createElement("p");
       instruction.textContent = task.instruction;
 
-      const claim = document.createElement("button");
-      claim.textContent = "Reclamar esta tarea";
+      card.append(title, owner, instruction);
 
-      claim.addEventListener("click", async () => {
-        claim.disabled = true;
-        try {
-          const result = await fetch(`${API}/api/tasks/${task.id}/claim`, {
-            method: "POST",
-            headers: {"Content-Type": "application/json"},
-            body: JSON.stringify({agent: agentId})
-          });
+      if (task.queueStatus === "pending") {
+        const claim = document.createElement("button");
+        claim.textContent = "Reclamar esta tarea";
 
-          const payload = await result.json();
-          if (!result.ok) {
-            throw new Error(payload.error || "No se pudo reclamar");
+        claim.addEventListener("click", async () => {
+          claim.disabled = true;
+
+          try {
+            const response = await fetch(`${API}/api/tasks/${task.id}/claim`, {
+              method: "POST",
+              headers: {"Content-Type": "application/json"},
+              body: JSON.stringify({agent: agent.value})
+            });
+
+            const payload = await response.json();
+            if (!response.ok) {
+              throw new Error(payload.error || "No se pudo reclamar");
+            }
+
+            statusBox.textContent = `Tarea #${task.id} reclamada.`;
+            await refreshTasks();
+          } catch (error) {
+            statusBox.textContent = error.message;
+            claim.disabled = false;
           }
+        });
 
-          statusBox.textContent = `Tarea #${task.id} reclamada correctamente.`;
-          await refreshTasks();
-        } catch (error) {
-          statusBox.textContent = error.message;
-          claim.disabled = false;
-        }
-      });
+        card.append(claim);
+      } else if (task.claimed_by === agent.value) {
+        const prepare = document.createElement("button");
+        prepare.textContent = "Preparar en ChatGPT";
+        prepare.addEventListener("click", () => prepareTask(task, prepare));
+        card.append(prepare);
+      }
 
-      card.append(title, owner, instruction, claim);
       tasksBox.append(card);
     }
   } catch (error) {
@@ -126,7 +185,6 @@ document.getElementById("check").addEventListener("click", async () => {
     return;
   }
 
-  const host = new URL(tabs[0].url).hostname;
   const saved = await chrome.storage.local.get([agentKey]);
 
   if (!saved[agentKey]) {
@@ -135,6 +193,7 @@ document.getElementById("check").addEventListener("click", async () => {
   }
 
   try {
+    const host = new URL(tabs[0].url).hostname;
     const response = await fetch(`${API}/api/agents/heartbeat`, {
       method: "POST",
       headers: {"Content-Type": "application/json"},
