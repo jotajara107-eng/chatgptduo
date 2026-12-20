@@ -10,6 +10,7 @@ from coordinator import Coordinator
 from storage import Storage
 from task_storage import TaskStorage
 from project_memory import ProjectMemory
+from planner import Planner
 
 ROOT = Path(__file__).resolve().parent.parent
 DATA_DIR = Path(os.environ.get("TEAM_LINK_DATA_DIR", ROOT / "database"))
@@ -23,6 +24,7 @@ agent_presence = {}
 storage = Storage(DB_PATH)
 task_storage = TaskStorage(DB_PATH)
 project_memory = ProjectMemory(DB_PATH)
+planner = Planner(DB_PATH)
 app = Flask(
     __name__,
     template_folder=str(ROOT / "interface"),
@@ -300,7 +302,17 @@ def complete_task(task_id: int):
         if task_storage.get_task(task_id) is None:
             return error("Tarea no encontrada", 404)
         return error("La tarea no está reclamada por este agente o ya terminó", 409)
-    return jsonify({"success": True, "task": task})
+    try:
+        released = planner.sync_completed_task(task_id)
+    except Exception:
+        app.logger.exception("Error sincronizando las dependencias del plan")
+        return error("Tarea completada, pero falló la sincronización del plan", 500)
+
+    return jsonify({
+        "success": True,
+        "task": task,
+        "released_tasks": released,
+    })
 
 
 @app.post("/api/tasks/<int:task_id>/fail")
@@ -317,7 +329,49 @@ def fail_task(task_id: int):
         if task_storage.get_task(task_id) is None:
             return error("Tarea no encontrada", 404)
         return error("La tarea no está reclamada por este agente o ya terminó", 409)
-    return jsonify({"success": True, "task": task})
+    try:
+        plan_failure = planner.sync_failed_task(
+            task_id, task.get("error", "")
+        )
+    except Exception:
+        app.logger.exception("Error registrando el fallo del plan")
+        return error("Tarea fallida, pero no se pudo sincronizar el plan", 500)
+
+    return jsonify({
+        "success": True,
+        "task": task,
+        "plan_failure": plan_failure,
+    })
+
+
+@app.post("/api/conversations/<int:conversation_id>/plans")
+def create_plan(conversation_id: int):
+    if storage.get_conversation(conversation_id) is None:
+        return error("Conversación no encontrada", 404)
+
+    data = request.get_json(silent=True) or {}
+    try:
+        plan = planner.create_plan(
+            conversation_id,
+            data.get("title", ""),
+            data.get("objective", ""),
+            data.get("tasks", []),
+        )
+    except ValueError as exc:
+        return error(str(exc))
+    except Exception:
+        app.logger.exception("No se pudo crear el plan")
+        return error("No se pudo crear el plan", 500)
+
+    return jsonify({"success": True, "plan": plan}), 201
+
+
+@app.get("/api/plans/<int:plan_id>")
+def get_plan(plan_id: int):
+    plan = planner.get_plan(plan_id)
+    if plan is None:
+        return error("Plan no encontrado", 404)
+    return jsonify({"plan": plan})
 
 
 if __name__ == "__main__":

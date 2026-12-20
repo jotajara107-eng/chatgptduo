@@ -15,6 +15,7 @@ class TeamLinkApiTests(unittest.TestCase):
         main.storage = main.Storage(test_db)
         main.task_storage = main.TaskStorage(test_db)
         main.project_memory = main.ProjectMemory(test_db)
+        main.planner = main.Planner(test_db)
         main.coordinator = main.Coordinator()
         self.app = main.app.test_client()
 
